@@ -1,0 +1,1362 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#0e1116">
+    <title>Private Messenger</title>
+    <link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PeerJS -->
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        bg: '#0e1116',
+                        card: '#171b22',
+                        incoming: '#232a35',
+                        outgoing: '#1e3a5f',
+                        text: '#f1f5f9',
+                        muted: '#94a3b8',
+                        accent: '#3b82f6',
+                        match: '#ec4899'
+                    },
+                    fontFamily: {
+                        sans: ['-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'Helvetica', 'Arial', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #0e1116; color: #f1f5f9; overscroll-behavior: none; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .video-circle { border-radius: 50%; object-fit: cover; aspect-ratio: 1/1; }
+        .message-bubble { max-width: 85%; word-wrap: break-word; }
+        @media (min-width: 768px) { .message-bubble { max-width: 65%; } }
+        .pin-dot { transition: all 0.2s; }
+        .pin-dot.filled { background-color: #f1f5f9; }
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .vad-active { border-color: #22c55e !important; box-shadow: 0 0 15px rgba(34, 197, 94, 0.3) !important; }
+        input[type=range] { -webkit-appearance: none; background: transparent; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 16px; width: 16px; border-radius: 50%; background: #3b82f6; margin-top: -6px; cursor: pointer; }
+        input[type=range]::-webkit-slider-runnable-track { width: 100%; height: 4px; background: #232a35; border-radius: 2px; }
+        .movie-card { transition: transform 0.3s ease, opacity 0.3s ease; }
+        .swipe-left { transform: translateX(-150%) rotate(-20deg); opacity: 0; }
+        .swipe-right { transform: translateX(150%) rotate(20deg); opacity: 0; }
+    </style>
+</head>
+<body class="h-[100dvh] w-full flex flex-col md:flex-row md:items-center md:justify-center overflow-hidden">
+
+    <!-- ================= PWA MANIFEST INJECTION ================= -->
+    <script>
+        (function() {
+            const manifest = {
+                name: "Private Messenger",
+                short_name: "Messenger",
+                start_url: ".",
+                display: "standalone",
+                background_color: "#0e1116",
+                theme_color: "#0e1116",
+                icons: [{
+                    src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' fill='%230e1116' rx='40'/%3E%3Cpath d='M96 40c-30 0-56 20-56 50 0 15 6 28 16 38l-8 24 28-14c6 2 13 3 20 3 30 0 56-20 56-50S126 40 96 40z' fill='%233b82f6'/%3E%3C/svg%3E",
+                    sizes: "192x192",
+                    type: "image/svg+xml"
+                }]
+            };
+            const blob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+            const link = document.createElement('link');
+            link.rel = 'manifest';
+            link.href = URL.createObjectURL(blob);
+            document.head.appendChild(link);
+        })();
+    </script>
+
+    <!-- ================= PIN SCREEN ================= -->
+    <div id="pin-screen" class="absolute inset-0 z-50 bg-bg flex flex-col items-center justify-center p-6 fade-in">
+        <h2 id="pin-title" class="text-2xl font-light mb-8 text-text">Введите PIN-код</h2>
+        <div class="flex gap-4 mb-10" id="pin-dots">
+            <div class="pin-dot w-4 h-4 rounded-full border border-muted"></div>
+            <div class="pin-dot w-4 h-4 rounded-full border border-muted"></div>
+            <div class="pin-dot w-4 h-4 rounded-full border border-muted"></div>
+            <div class="pin-dot w-4 h-4 rounded-full border border-muted"></div>
+        </div>
+        <div class="grid grid-cols-3 gap-6 w-full max-w-xs">
+            <button class="keypad-btn h-16 rounded-full bg-card text-2xl font-light hover:bg-incoming transition" data-val="1">1</button>
+            <button class="keypad-btn h-16 rounded-full bg-card text-2xl font-light hover:bg-incoming transition" data-val="2">2</button>
+            <button class="keypad-btn h-16 rounded-full bg-card text-2xl font-light hover:bg-incoming transition" data-val="3">3</button>
+            <button class="keypad-btn h-16 rounded-full bg-card text-2xl font-light hover:bg-incoming transition" data-val="4">4</button>
+            <button class="keypad-btn h-16 rounded-full bg-card text-2xl font-light hover:bg-incoming transition" data-val="5">5</button>
+            <button class="keypad-btn h-16 rounded-full bg-card text-2xl font-light hover:bg-incoming transition" data-val="6">6</button>
+            <button class="keypad-btn h-16 rounded-full bg-card text-2xl font-light hover:bg-incoming transition" data-val="7">7</button>
+            <button class="keypad-btn h-16 rounded-full bg-card text-2xl font-light hover:bg-incoming transition" data-val="8">8</button>
+            <button class="keypad-btn h-16 rounded-full bg-card text-2xl font-light hover:bg-incoming transition" data-val="9">9</button>
+            <button class="keypad-btn h-16 rounded-full bg-transparent text-muted text-sm flex items-center justify-center" data-val="clear">Сброс</button>
+            <button class="keypad-btn h-16 rounded-full bg-card text-2xl font-light hover:bg-incoming transition" data-val="0">0</button>
+            <button class="keypad-btn h-16 rounded-full bg-transparent text-muted flex items-center justify-center" data-val="back">⌫</button>
+        </div>
+        <p id="pin-error" class="text-red-400 mt-6 text-sm hidden">Неверный PIN-код</p>
+    </div>
+
+    <!-- ================= SETUP SCREEN ================= -->
+    <div id="setup-screen" class="hidden absolute inset-0 z-40 bg-bg flex flex-col items-center justify-center p-6 fade-in">
+        <div class="w-full max-w-md bg-card p-6 rounded-2xl shadow-xl border border-incoming">
+            <h2 class="text-xl font-medium mb-6 text-center">Настройка подключения</h2>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs text-muted mb-1 uppercase tracking-wider">Ваш ID (латиница, цифры)</label>
+                    <input type="text" id="my-id" class="w-full bg-bg border border-incoming rounded-lg p-3 text-text focus:outline-none focus:border-accent" placeholder="artem_01">
+                </div>
+                <div>
+                    <label class="block text-xs text-muted mb-1 uppercase tracking-wider">ID Собеседника</label>
+                    <input type="text" id="partner-id" class="w-full bg-bg border border-incoming rounded-lg p-3 text-text focus:outline-none focus:border-accent" placeholder="kate_02">
+                </div>
+                <div>
+                    <label class="block text-xs text-muted mb-1 uppercase tracking-wider">Секретный ключ (для шифрования)</label>
+                    <input type="password" id="shared-secret" class="w-full bg-bg border border-incoming rounded-lg p-3 text-text focus:outline-none focus:border-accent" placeholder="Общий пароль">
+                </div>
+                <button id="connect-btn" class="w-full bg-accent hover:bg-blue-600 text-white font-medium py-3 rounded-lg transition mt-4">
+                    Подключиться
+                </button>
+            </div>
+            <p class="text-xs text-muted text-center mt-4 leading-relaxed">
+                Соединение P2P. История хранится только в IndexedDB этого устройства.
+            </p>
+        </div>
+    </div>
+
+    <!-- ================= MAIN APP ================= -->
+    <div id="app-screen" class="hidden w-full h-full md:h-[90vh] md:max-w-[960px] md:rounded-2xl md:shadow-2xl bg-bg flex flex-col md:flex-row overflow-hidden border border-incoming/30">
+        
+        <!-- Left Panel (PC Settings / Profile) -->
+        <div class="hidden md:flex w-1/3 bg-card border-r border-incoming flex-col p-6">
+            <h3 class="text-lg font-medium mb-6">Настройки</h3>
+            <div class="space-y-4 text-sm">
+                <div class="flex justify-between items-center p-3 bg-bg rounded-lg">
+                    <span class="text-muted">Ваш ID:</span>
+                    <span id="display-my-id" class="text-accent font-mono select-all"></span>
+                </div>
+                <div class="flex justify-between items-center p-3 bg-bg rounded-lg">
+                    <span class="text-muted">Статус:</span>
+                    <span id="connection-status" class="text-yellow-500">Ожидание...</span>
+                </div>
+                <button id="disconnect-btn" class="w-full mt-8 bg-red-900/30 text-red-400 border border-red-900/50 py-2 rounded-lg hover:bg-red-900/50 transition">
+                    Разорвать соединение
+                </button>
+                <button id="clear-data-btn" class="w-full mt-2 bg-incoming text-muted py-2 rounded-lg hover:bg-gray-700 transition">
+                    Очистить историю (локально)
+                </button>
+            </div>
+        </div>
+
+        <!-- Right Panel (Dynamic Content Area) -->
+        <div class="flex-1 flex flex-col h-full relative">
+            
+            <!-- CHAT VIEW -->
+            <div id="chat-view" class="flex flex-col h-full">
+                <div class="h-16 bg-card border-b border-incoming flex items-center justify-between px-4 shrink-0 z-10">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-full bg-gradient-to-br from-gray-600 to-gray-800 flex items-center justify-center text-lg font-bold" id="header-avatar">?</div>
+                        <div>
+                            <div class="font-medium text-sm" id="header-name">Собеседник</div>
+                            <div class="text-xs text-accent flex items-center gap-1">
+                                <span class="w-1.5 h-1.5 rounded-full bg-green-500 inline-block"></span>
+                                <span id="header-status">В сети</span>
+                            </div>
+                        </div>
+                    </div>
+                    <button id="header-call-btn" class="p-2 rounded-full hover:bg-incoming text-muted transition" title="Позвонить">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>
+                    </button>
+                </div>
+
+                <div id="call-banner" class="hidden h-12 bg-green-900/20 border-b border-green-800/50 flex items-center justify-between px-4 shrink-0">
+                    <div class="flex items-center gap-3">
+                        <div class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+                        <span class="text-sm font-medium text-green-400">Идет звонок: <span id="call-timer">00:00</span></span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button id="banner-mute-btn" class="p-1.5 rounded-full hover:bg-white/10 text-green-400 transition">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
+                        </button>
+                        <button id="banner-return-btn" class="px-3 py-1.5 bg-green-600 hover:bg-green-500 text-white text-xs font-medium rounded-lg transition">Вернуться</button>
+                    </div>
+                </div>
+
+                <div id="messages-container" class="flex-1 overflow-y-auto hide-scrollbar p-4 space-y-3 bg-bg flex flex-col">
+                    <div class="text-center text-xs text-muted my-4">История сообщений защищена сквозным шифрованием</div>
+                </div>
+
+                <div id="reply-preview" class="hidden mx-4 mt-2 p-3 bg-card border-l-2 border-accent rounded-r-lg relative">
+                    <button id="cancel-reply" class="absolute top-1 right-2 text-muted hover:text-text">&times;</button>
+                    <div class="text-xs text-accent font-medium mb-1">Ответить</div>
+                    <div class="text-sm text-muted truncate" id="reply-to-text">...</div>
+                </div>
+
+                <div class="p-3 bg-card border-t border-incoming shrink-0">
+                    <div id="emoji-picker" class="hidden absolute bottom-20 left-4 bg-card border border-incoming rounded-xl p-2 shadow-2xl grid grid-cols-6 gap-2 z-20 max-h-48 overflow-y-auto"></div>
+                    <div class="flex items-end gap-2">
+                        <button id="emoji-btn" class="p-2 text-muted hover:text-text transition shrink-0">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><line x1="9" y1="9" x2="9.01" y2="9"></line><line x1="15" y1="9" x2="15.01" y2="9"></line></svg>
+                        </button>
+                        <label class="p-2 text-muted hover:text-text transition shrink-0 cursor-pointer">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
+                            <input type="file" id="file-input" class="hidden" accept="image/*,video/*">
+                        </label>
+                        <div class="flex-1 bg-bg rounded-2xl border border-incoming focus-within:border-accent transition flex items-center px-3 py-2">
+                            <input type="text" id="message-input" class="flex-1 bg-transparent border-none outline-none text-text placeholder-muted text-sm" placeholder="Сообщение..." autocomplete="off">
+                        </div>
+                        <button id="send-btn" class="p-3 bg-accent rounded-full text-white hover:bg-blue-600 transition shrink-0 hidden">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+                        </button>
+                        <button id="record-btn" class="p-3 bg-incoming rounded-full text-muted hover:text-red-400 hover:bg-red-900/30 transition shrink-0">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
+                        </button>
+                        <button id="video-circle-btn" class="p-3 bg-incoming rounded-full text-muted hover:text-accent hover:bg-blue-900/30 transition shrink-0">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"></path><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CALL VIEW -->
+            <div id="call-view" class="hidden flex-col h-full bg-bg">
+                <div class="h-16 bg-card border-b border-incoming flex items-center justify-between px-4 shrink-0">
+                    <div class="flex items-center gap-3">
+                        <div class="text-sm font-medium text-text">Голосовой канал</div>
+                    </div>
+                    <select id="audio-profile" class="bg-bg border border-incoming rounded-lg px-3 py-1.5 text-xs text-muted focus:outline-none focus:border-accent">
+                        <option value="gaming">🎮 Игровой режим (Low Latency)</option>
+                        <option value="noise">🎙️ Шумоподавление</option>
+                    </select>
+                </div>
+                <div class="flex-1 flex flex-col items-center justify-center p-6 gap-8 overflow-y-auto">
+                    <div id="partner-call-card" class="relative w-full max-w-sm aspect-video bg-incoming rounded-2xl overflow-hidden border-2 border-transparent transition-all duration-200 flex items-center justify-center">
+                        <video id="remote-video" class="absolute inset-0 w-full h-full object-cover hidden" autoplay playsinline></video>
+                        <div id="partner-avatar" class="w-20 h-20 rounded-full bg-gray-700 flex items-center justify-center text-2xl font-bold z-10">?</div>
+                        <div class="absolute bottom-3 left-3 z-10 bg-black/50 px-2 py-1 rounded text-xs text-white backdrop-blur-sm" id="partner-name-label">Собеседник</div>
+                    </div>
+                    <div class="w-full max-w-sm flex items-center gap-3 px-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-muted"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+                        <input type="range" id="volume-slider" min="0" max="2" step="0.1" value="1" class="flex-1">
+                        <span class="text-xs text-muted w-10 text-right" id="volume-value">100%</span>
+                    </div>
+                    <div id="my-call-card" class="relative w-32 h-32 bg-card rounded-2xl overflow-hidden border-2 border-transparent transition-all duration-200 flex items-center justify-center">
+                        <video id="local-video" class="absolute inset-0 w-full h-full object-cover hidden" autoplay playsinline muted></video>
+                        <div id="my-avatar" class="w-12 h-12 rounded-full bg-gray-600 flex items-center justify-center text-sm font-bold z-10">Я</div>
+                        <div class="absolute bottom-1 right-1 z-10 bg-black/50 px-1.5 py-0.5 rounded text-[10px] text-white backdrop-blur-sm" id="my-name-label">Я</div>
+                    </div>
+                </div>
+                <div class="h-20 bg-card border-t border-incoming flex items-center justify-center gap-4 shrink-0 px-4">
+                    <button id="ctrl-mute" class="w-12 h-12 rounded-full bg-incoming hover:bg-gray-700 flex items-center justify-center text-text transition" title="Мут микрофона">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
+                    </button>
+                    <button id="ctrl-deafen" class="w-12 h-12 rounded-full bg-incoming hover:bg-gray-700 flex items-center justify-center text-text transition" title="Отключить звук (Deafen)">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"></path><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path></svg>
+                    </button>
+                    <button id="ctrl-video" class="w-12 h-12 rounded-full bg-incoming hover:bg-gray-700 flex items-center justify-center text-text transition" title="Камера">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"></path><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>
+                    </button>
+                    <button id="ctrl-screen" class="w-12 h-12 rounded-full bg-incoming hover:bg-gray-700 flex items-center justify-center text-text transition" title="Демонстрация экрана">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+                    </button>
+                    <button id="ctrl-end" class="w-14 h-14 rounded-full bg-red-600 hover:bg-red-500 flex items-center justify-center text-white transition shadow-lg shadow-red-900/50" title="Завершить">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"></path><line x1="23" y1="1" x2="1" y2="23"></line></svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- SPACE VIEW -->
+            <div id="space-view" class="hidden flex-col h-full bg-bg overflow-y-auto hide-scrollbar">
+                <div class="h-16 bg-card border-b border-incoming flex items-center px-4 shrink-0 z-10">
+                    <div class="text-sm font-medium text-text">Пространство</div>
+                </div>
+                
+                <!-- Profile & Status -->
+                <div class="p-4 border-b border-incoming">
+                    <div class="flex items-center gap-4 mb-4">
+                        <div class="relative">
+                            <div id="space-my-avatar" class="w-16 h-16 rounded-full bg-gradient-to-br from-gray-600 to-gray-800 flex items-center justify-center text-2xl font-bold cursor-pointer hover:opacity-80 transition" onclick="changeAvatar()">😎</div>
+                        </div>
+                        <div class="flex-1">
+                            <input type="text" id="space-my-name" class="w-full bg-transparent border-b border-incoming focus:border-accent outline-none text-lg font-medium text-text mb-1" placeholder="Ваше имя" onchange="updateProfile()">
+                            <input type="text" id="space-my-status" class="w-full bg-transparent border-b border-incoming focus:border-accent outline-none text-sm text-muted" placeholder="Ваш статус..." onchange="updateStatus()">
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button class="px-3 py-1.5 bg-incoming rounded-full text-xs text-text hover:bg-accent transition" onclick="setQuickStatus('🎮 Хочу играть')">🎮 Хочу играть</button>
+                        <button class="px-3 py-1.5 bg-incoming rounded-full text-xs text-text hover:bg-accent transition" onclick="setQuickStatus('☕ Свободен(на)')">☕ Свободен(на)</button>
+                        <button class="px-3 py-1.5 bg-incoming rounded-full text-xs text-text hover:bg-accent transition" onclick="setQuickStatus('😴 Сплю')">😴 Сплю</button>
+                        <button class="px-3 py-1.5 bg-incoming rounded-full text-xs text-text hover:bg-accent transition" onclick="setQuickStatus('🎬 Смотрю фильм')">🎬 Смотрю фильм</button>
+                    </div>
+                </div>
+
+                <!-- Movie Matcher -->
+                <div class="p-4 border-b border-incoming">
+                    <h3 class="text-sm font-medium text-text mb-3 flex items-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-match"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+                        Тиндер фильмов
+                    </h3>
+                    <div id="movie-card-container" class="relative w-full max-w-sm mx-auto aspect-[3/4] bg-card rounded-2xl border border-incoming p-6 flex flex-col justify-between shadow-lg movie-card">
+                        <div>
+                            <span id="movie-genre" class="text-xs text-accent uppercase tracking-wider font-bold">Жанр</span>
+                            <h4 id="movie-title" class="text-2xl font-bold text-text mt-2 leading-tight">Название фильма</h4>
+                            <p id="movie-year" class="text-muted mt-1">Год</p>
+                        </div>
+                        <div class="flex justify-center gap-6 mt-4">
+                            <button onclick="swipeMovie('left')" class="w-14 h-14 rounded-full bg-red-900/30 border border-red-800 text-red-400 flex items-center justify-center hover:bg-red-900/50 transition">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                            </button>
+                            <button onclick="swipeMovie('right')" class="w-14 h-14 rounded-full bg-green-900/30 border border-green-800 text-green-400 flex items-center justify-center hover:bg-green-900/50 transition">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="mt-4 flex gap-2">
+                        <input type="text" id="custom-movie-title" class="flex-1 bg-bg border border-incoming rounded-lg px-3 py-2 text-sm text-text outline-none focus:border-accent" placeholder="Свой фильм...">
+                        <button onclick="addCustomMovie()" class="px-4 bg-incoming hover:bg-gray-700 rounded-lg text-sm text-text transition">Добавить</button>
+                    </div>
+                </div>
+
+                <!-- Shared Wishlist -->
+                <div class="p-4 flex-1">
+                    <h3 class="text-sm font-medium text-text mb-3 flex items-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-accent"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+                        Общий вишлист
+                    </h3>
+                    <div class="flex gap-2 mb-3 border-b border-incoming">
+                        <button id="tab-wish-mine" class="flex-1 pb-2 text-sm font-medium text-accent border-b-2 border-accent transition" onclick="switchWishTab('mine')">Мои хотелки</button>
+                        <button id="tab-wish-partner" class="flex-1 pb-2 text-sm font-medium text-muted hover:text-text transition" onclick="switchWishTab('partner')">Хотелки партнёра</button>
+                    </div>
+                    <div class="flex gap-2 mb-4">
+                        <input type="text" id="wishlist-input" class="flex-1 bg-bg border border-incoming rounded-lg px-3 py-2 text-sm text-text outline-none focus:border-accent" placeholder="Новая идея, ссылка, игра...">
+                        <button onclick="addWishlistItem()" class="px-4 bg-accent hover:bg-blue-600 rounded-lg text-sm text-white transition">+</button>
+                    </div>
+                    <div id="wishlist-container" class="space-y-2">
+                        <!-- Wishlist items injected here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bottom Tab Bar -->
+            <div class="h-14 bg-card border-t border-incoming flex justify-around items-center shrink-0">
+                <button class="tab-btn flex flex-col items-center gap-1 text-accent w-full py-2" data-tab="chat">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                    <span class="text-[10px]">Чат</span>
+                </button>
+                <button class="tab-btn flex flex-col items-center gap-1 text-muted hover:text-text w-full py-2" data-tab="call">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>
+                    <span class="text-[10px]">Звонок</span>
+                </button>
+                <button class="tab-btn flex flex-col items-center gap-1 text-muted hover:text-text w-full py-2" data-tab="space">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+                    <span class="text-[10px]">Пространство</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MATCH MODAL -->
+    <div id="match-modal" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-6 fade-in backdrop-blur-sm">
+        <div class="bg-card border border-match/30 rounded-3xl p-8 max-w-sm w-full text-center shadow-2xl shadow-match/20">
+            <div class="text-6xl mb-4">🎉</div>
+            <h2 class="text-3xl font-bold text-match mb-2">Мэтч!</h2>
+            <p class="text-text mb-6">Вы оба хотите посмотреть <span id="match-movie-title" class="font-bold text-accent"></span></p>
+            <button onclick="closeMatchModal()" class="w-full bg-match hover:bg-pink-600 text-white font-medium py-3 rounded-xl transition">
+                Смотрим сегодня!
+            </button>
+        </div>
+    </div>
+
+    <!-- ================= JAVASCRIPT LOGIC ================= -->
+    <script>
+        // ==========================================
+        // 1. INDEXEDDB WRAPPER
+        // ==========================================
+        const DB_NAME = 'SecureMessengerDB';
+        const DB_VERSION = 2;
+        let db;
+
+        const initDB = () => {
+            return new Promise((resolve, reject) => {
+                const request = indexedDB.open(DB_NAME, DB_VERSION);
+                request.onupgradeneeded = (event) => {
+                    db = event.target.result;
+                    if (!db.objectStoreNames.contains('messages')) db.createObjectStore('messages', { keyPath: 'id' });
+                    if (!db.objectStoreNames.contains('wishlist')) db.createObjectStore('wishlist', { keyPath: 'id' });
+                    if (!db.objectStoreNames.contains('movie_likes')) db.createObjectStore('movie_likes', { keyPath: 'id' });
+                    if (!db.objectStoreNames.contains('shared_movies')) db.createObjectStore('shared_movies', { keyPath: 'id' });
+                };
+                request.onsuccess = (event) => { db = event.target.result; resolve(db); };
+                request.onerror = (event) => reject(event.target.error);
+            });
+        };
+
+        const dbOp = (storeName, mode, operation) => {
+            return new Promise((resolve, reject) => {
+                const transaction = db.transaction([storeName], mode);
+                const store = transaction.objectStore(storeName);
+                const request = operation(store);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+        };
+
+        const saveMessage = (msg) => dbOp('messages', 'readwrite', store => store.put(msg));
+        const getAllMessages = () => dbOp('messages', 'readonly', store => store.getAll()).then(res => res.sort((a, b) => a.timestamp - b.timestamp));
+        const deleteMessage = (id) => dbOp('messages', 'readwrite', store => store.delete(id));
+        const clearAllMessages = () => dbOp('messages', 'readwrite', store => store.clear());
+        
+        const saveWishlistItem = (item) => dbOp('wishlist', 'readwrite', store => store.put(item));
+        const getAllWishlist = () => dbOp('wishlist', 'readonly', store => store.getAll());
+        const deleteWishlistItem = (id) => dbOp('wishlist', 'readwrite', store => store.delete(id));
+
+        const saveMovieLike = (like) => dbOp('movie_likes', 'readwrite', store => store.put(like));
+        const getAllMovieLikes = () => dbOp('movie_likes', 'readonly', store => store.getAll());
+        const saveSharedMovie = (movie) => dbOp('shared_movies', 'readwrite', store => store.put(movie));
+        const getAllSharedMovies = () => dbOp('shared_movies', 'readonly', store => store.getAll());
+
+        // ==========================================
+        // 2. CRYPTO (AES-GCM)
+        // ==========================================
+        let cryptoKey = null;
+        const deriveKey = async (password) => {
+            const enc = new TextEncoder();
+            const keyMaterial = await window.crypto.subtle.importKey("raw", enc.encode(password), { name: "PBKDF2" }, false, ["deriveKey"]);
+            return window.crypto.subtle.deriveKey(
+                { name: "PBKDF2", salt: enc.encode("secure_messenger_salt"), iterations: 100000, hash: "SHA-256" },
+                keyMaterial, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]
+            );
+        };
+
+        const encryptData = async (dataObj) => {
+            const enc = new TextEncoder();
+            const iv = window.crypto.getRandomValues(new Uint8Array(12));
+            const encrypted = await window.crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, cryptoKey, enc.encode(JSON.stringify(dataObj)));
+            const combined = new Uint8Array(iv.length + encrypted.byteLength);
+            combined.set(iv);
+            combined.set(new Uint8Array(encrypted), iv.length);
+            return btoa(String.fromCharCode(...combined));
+        };
+
+        const decryptData = async (base64Combined) => {
+            const combined = new Uint8Array(atob(base64Combined).split('').map(c => c.charCodeAt(0)));
+            const decrypted = await window.crypto.subtle.decrypt({ name: "AES-GCM", iv: combined.slice(0, 12) }, cryptoKey, combined.slice(12));
+            return JSON.parse(new TextDecoder().decode(decrypted));
+        };
+
+        // ==========================================
+        // 3. STATE & UI VARIABLES
+        // ==========================================
+        let peer = null, conn = null, myId = '', partnerId = '';
+        let currentReplyId = null, mediaRecorder = null, recordedChunks = [], isRecordingVideo = false;
+        let peerCall = null, localStream = null, remoteStream = null, audioCtx = null;
+        let localAnalyser = null, remoteAnalyser = null, gainNode = null;
+        let isCallActive = false, isMuted = false, isDeafened = false, isScreenSharing = false;
+        let callStartTime = null, callTimerInterval = null, savedGainValue = 1;
+        
+        // Space State
+        let moviesList = [
+            {id: 1, title: "Интерстеллар", genre: "Фантастика", year: 2014},
+            {id: 2, title: "Начало", genre: "Триллер", year: 2010},
+            {id: 3, title: "Матрица", genre: "Фантастика", year: 1999},
+            {id: 4, title: "Побег из Шоушенка", genre: "Драма", year: 1994},
+            {id: 5, title: "Темный рыцарь", genre: "Боевик", year: 2008},
+            {id: 6, title: "Криминальное чтиво", genre: "Драма", year: 1994},
+            {id: 7, title: "Форрест Гамп", genre: "Драма", year: 1994},
+            {id: 8, title: "Бойцовский клуб", genre: "Триллер", year: 1999},
+            {id: 9, title: "Властелин колец", genre: "Фэнтези", year: 2001},
+            {id: 10, title: "Гарри Поттер", genre: "Фэнтези", year: 2001},
+            {id: 11, title: "Дюна", genre: "Фантастика", year: 2021},
+            {id: 12, title: "Оппенгеймер", genre: "Драма", year: 2023},
+            {id: 13, title: "Барби", genre: "Комедия", year: 2023},
+            {id: 14, title: "Джентльмены", genre: "Комедия", year: 2019},
+            {id: 15, title: "Достать ножи", genre: "Детектив", year: 2019},
+            {id: 16, title: "Паразиты", genre: "Триллер", year: 2019},
+            {id: 17, title: "Джокер", genre: "Драма", year: 2019},
+            {id: 18, title: "1+1", genre: "Драма", year: 2011},
+            {id: 19, title: "Зеленая миля", genre: "Драма", year: 1999},
+            {id: 20, title: "Гладиатор", genre: "Боевик", year: 2000},
+            {id: 21, title: "Титаник", genre: "Драма", year: 1997},
+            {id: 22, title: "Аватар", genre: "Фантастика", year: 2009},
+            {id: 23, title: "Мстители", genre: "Боевик", year: 2012},
+            {id: 24, title: "Джокер", genre: "Драма", year: 2019},
+            {id: 25, title: "Остров проклятых", genre: "Триллер", year: 2010},
+            {id: 26, title: "Волк с Уолл-стрит", genre: "Комедия", year: 2013},
+            {id: 27, title: "Драйв", genre: "Боевик", year: 2011},
+            {id: 28, title: "Бегущий по лезвию 2049", genre: "Фантастика", year: 2017},
+            {id: 29, title: "Ла-Ла Ленд", genre: "Мюзикл", year: 2016},
+            {id: 30, title: "Всё везде и сразу", genre: "Фантастика", year: 2022}
+        ];
+        let currentMovieIndex = 0;
+        let myLikes = new Set();
+        let partnerLikes = new Set();
+        let currentWishTab = 'mine';
+
+        // ==========================================
+        // 4. PIN LOGIC
+        // ==========================================
+        let enteredPin = '';
+        const pinDots = document.querySelectorAll('.pin-dot');
+        const pinError = document.getElementById('pin-error');
+
+        const updatePinDots = () => {
+            pinDots.forEach((dot, index) => {
+                if (index < enteredPin.length) dot.classList.add('filled');
+                else dot.classList.remove('filled');
+            });
+        };
+
+        const checkPin = () => {
+            const savedPin = localStorage.getItem('messenger_pin');
+            if (!savedPin) {
+                if (enteredPin.length === 4) {
+                    localStorage.setItem('messenger_pin', enteredPin);
+                    document.getElementById('pin-screen').classList.add('hidden');
+                    document.getElementById('setup-screen').classList.remove('hidden');
+                }
+            } else {
+                if (enteredPin.length === 4) {
+                    if (enteredPin === savedPin) {
+                        document.getElementById('pin-screen').classList.add('hidden');
+                        initApp();
+                    } else {
+                        pinError.classList.remove('hidden');
+                        enteredPin = '';
+                        updatePinDots();
+                        setTimeout(() => pinError.classList.add('hidden'), 2000);
+                    }
+                }
+            }
+        };
+
+        document.querySelectorAll('.keypad-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const val = btn.dataset.val;
+                if (val === 'clear') enteredPin = '';
+                else if (val === 'back') enteredPin = enteredPin.slice(0, -1);
+                else if (enteredPin.length < 4) enteredPin += val;
+                updatePinDots();
+                checkPin();
+            });
+        });
+
+        // ==========================================
+        // 5. APP INITIALIZATION & PEERJS
+        // ==========================================
+        const initApp = async () => {
+            await initDB();
+            document.getElementById('setup-screen').classList.remove('hidden');
+            const savedMyId = localStorage.getItem('my_id');
+            const savedPartnerId = localStorage.getItem('partner_id');
+            if (savedMyId) document.getElementById('my-id').value = savedMyId;
+            if (savedPartnerId) document.getElementById('partner-id').value = savedPartnerId;
+            
+            // Load Space Profile
+            const savedName = localStorage.getItem('space_name');
+            const savedAvatar = localStorage.getItem('space_avatar');
+            const savedStatus = localStorage.getItem('space_status');
+            if (savedName) document.getElementById('space-my-name').value = savedName;
+            if (savedAvatar) document.getElementById('space-my-avatar').textContent = savedAvatar;
+            if (savedStatus) document.getElementById('space-my-status').value = savedStatus;
+        };
+
+        document.getElementById('connect-btn').addEventListener('click', async () => {
+            myId = document.getElementById('my-id').value.trim().toLowerCase();
+            partnerId = document.getElementById('partner-id').value.trim().toLowerCase();
+            const secret = document.getElementById('shared-secret').value.trim();
+
+            if (!myId || !partnerId || !secret) { alert('Заполните все поля'); return; }
+
+            localStorage.setItem('my_id', myId);
+            localStorage.setItem('partner_id', partnerId);
+            cryptoKey = await deriveKey(secret);
+            
+            document.getElementById('setup-screen').classList.add('hidden');
+            document.getElementById('app-screen').classList.remove('hidden');
+            document.getElementById('display-my-id').textContent = myId;
+            document.getElementById('header-name').textContent = partnerId;
+            document.getElementById('partner-name-label').textContent = partnerId;
+            document.getElementById('my-name-label').textContent = myId || 'Я';
+            document.getElementById('header-avatar').textContent = partnerId.charAt(0).toUpperCase();
+            document.getElementById('partner-avatar').textContent = partnerId.charAt(0).toUpperCase();
+            document.getElementById('my-avatar').textContent = (myId || 'Я').charAt(0).toUpperCase();
+
+            initPeer();
+            loadMessages();
+            loadSpaceData();
+        });
+
+        const initPeer = () => {
+            peer = new Peer(myId, { debug: 0 });
+            peer.on('open', () => {
+                document.getElementById('connection-status').textContent = 'В сети';
+                document.getElementById('connection-status').className = 'text-green-500';
+                document.getElementById('header-status').textContent = 'В сети';
+                connectToPartner();
+            });
+            peer.on('connection', (connection) => {
+                conn = connection;
+                setupConnection();
+            });
+            peer.on('call', (call) => {
+                playSound('ring');
+                handleIncomingCall(call);
+            });
+            peer.on('error', (err) => {
+                console.error(err);
+                document.getElementById('connection-status').textContent = 'Ошибка ID';
+                document.getElementById('connection-status').className = 'text-red-500';
+            });
+        };
+
+        const connectToPartner = () => {
+            conn = peer.connect(partnerId);
+            setupConnection();
+        };
+
+        const setupConnection = () => {
+            conn.on('open', () => {
+                document.getElementById('connection-status').textContent = 'Подключено к ' + partnerId;
+                document.getElementById('header-status').textContent = 'В сети';
+                syncSpaceData();
+            });
+            conn.on('data', async (encryptedData) => {
+                try {
+                    const data = await decryptData(encryptedData);
+                    handleIncomingData(data);
+                } catch (e) {
+                    console.error('Decryption failed', e);
+                }
+            });
+            conn.on('close', () => {
+                document.getElementById('header-status').textContent = 'Не в сети';
+                document.getElementById('header-status').className = 'text-xs text-muted';
+            });
+        };
+
+        const handleIncomingData = async (data) => {
+            if (data.type === 'message') {
+                await saveMessage(data);
+                renderMessage(data);
+                scrollToBottom();
+            } else if (data.type === 'status_update') {
+                document.getElementById('header-status').textContent = data.status;
+            } else if (data.type === 'movie_like') {
+                partnerLikes.add(data.movieId);
+                if (myLikes.has(data.movieId)) {
+                    triggerMatch(data.movie);
+                }
+            } else if (data.type === 'wishlist_sync' || data.type === 'wishlist_add' || data.type === 'wishlist_toggle') {
+                loadSpaceData();
+            }
+        };
+
+        // ==========================================
+        // 6. CALL LOGIC (WebRTC + Web Audio API)
+        // ==========================================
+        const sdpTransform = (sdp) => {
+            const opusMatch = sdp.match(/a=rtpmap:(\d+) opus\/48000/);
+            if (opusMatch) {
+                const pt = opusMatch[1];
+                const fmtpRegex = new RegExp(`(a=fmtp:${pt} .*)`, 'g');
+                if (sdp.match(fmtpRegex)) {
+                    return sdp.replace(fmtpRegex, `$1; maxaveragebitrate=128000; stereo=1; useinbandfec=1`);
+                } else {
+                    const rtpmapRegex = new RegExp(`(a=rtpmap:${pt} opus/48000/2\\r\\n)`);
+                    return sdp.replace(rtpmapRegex, `$1a=fmtp:${pt} maxaveragebitrate=128000; stereo=1; useinbandfec=1\r\n`);
+                }
+            }
+            return sdp;
+        };
+
+        const initAudioContext = () => {
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        };
+
+        const playSound = (type) => {
+            initAudioContext();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+            if (type === 'ring') {
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(800, now);
+                osc.frequency.setValueAtTime(1000, now + 0.1);
+                gain.gain.setValueAtTime(0.05, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                osc.start(now); osc.stop(now + 0.3);
+            } else if (type === 'join') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(440, now);
+                osc.frequency.exponentialRampToValueAtTime(880, now + 0.1);
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+                osc.start(now); osc.stop(now + 0.2);
+            } else if (type === 'leave') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(880, now);
+                osc.frequency.exponentialRampToValueAtTime(440, now + 0.15);
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+                osc.start(now); osc.stop(now + 0.2);
+            }
+        };
+
+        const startCall = async () => {
+            try {
+                initAudioContext();
+                const profile = document.getElementById('audio-profile').value;
+                const constraints = profile === 'gaming' 
+                    ? { audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false }, video: true }
+                    : { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: true };
+                localStream = await navigator.mediaDevices.getUserMedia(constraints);
+                document.getElementById('local-video').srcObject = localStream;
+                document.getElementById('local-video').classList.remove('hidden');
+                document.getElementById('my-avatar').classList.add('hidden');
+                peerCall = peer.call(partnerId, localStream, { sdpTransform: sdpTransform });
+                setupCallStream(peerCall);
+            } catch (err) {
+                console.error('Call start error:', err);
+                alert('Нет доступа к микрофону/камере');
+            }
+        };
+
+        const handleIncomingCall = async (call) => {
+            try {
+                initAudioContext();
+                const profile = document.getElementById('audio-profile').value;
+                const constraints = profile === 'gaming' 
+                    ? { audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false }, video: true }
+                    : { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: true };
+                localStream = await navigator.mediaDevices.getUserMedia(constraints);
+                document.getElementById('local-video').srcObject = localStream;
+                document.getElementById('local-video').classList.remove('hidden');
+                document.getElementById('my-avatar').classList.add('hidden');
+                peerCall = call;
+                peerCall.answer(localStream, { sdpTransform: sdpTransform });
+                setupCallStream(peerCall);
+            } catch (err) {
+                console.error('Answer error:', err);
+                peerCall.close();
+            }
+        };
+
+        const setupCallStream = (call) => {
+            call.on('stream', (stream) => {
+                remoteStream = stream;
+                document.getElementById('remote-video').srcObject = stream;
+                document.getElementById('remote-video').classList.remove('hidden');
+                document.getElementById('partner-avatar').classList.add('hidden');
+                playSound('join');
+                const source = audioCtx.createMediaStreamSource(stream);
+                gainNode = audioCtx.createGain();
+                gainNode.gain.value = savedGainValue;
+                remoteAnalyser = audioCtx.createAnalyser();
+                remoteAnalyser.fftSize = 256;
+                source.connect(gainNode);
+                gainNode.connect(remoteAnalyser);
+                remoteAnalyser.connect(audioCtx.destination);
+                const localSource = audioCtx.createMediaStreamSource(localStream);
+                localAnalyser = audioCtx.createAnalyser();
+                localAnalyser.fftSize = 256;
+                localSource.connect(localAnalyser);
+                isCallActive = true;
+                callStartTime = Date.now();
+                startCallTimer();
+                requestAnimationFrame(updateVAD);
+                switchTab('call');
+            });
+            call.on('close', () => endCallCleanup());
+        };
+
+        const updateVAD = () => {
+            if (!localAnalyser || !remoteAnalyser || !isCallActive) return;
+            const localData = new Uint8Array(localAnalyser.frequencyBinCount);
+            localAnalyser.getByteFrequencyData(localData);
+            const localAvg = localData.reduce((a, b) => a + b) / localData.length;
+            const remoteData = new Uint8Array(remoteAnalyser.frequencyBinCount);
+            remoteAnalyser.getByteFrequencyData(remoteData);
+            const remoteAvg = remoteData.reduce((a, b) => a + b) / remoteData.length;
+            const threshold = 12;
+            const myCard = document.getElementById('my-call-card');
+            const partnerCard = document.getElementById('partner-call-card');
+            if (localAvg > threshold && !isMuted) myCard.classList.add('vad-active');
+            else myCard.classList.remove('vad-active');
+            if (remoteAvg > threshold && !isDeafened) partnerCard.classList.add('vad-active');
+            else partnerCard.classList.remove('vad-active');
+            requestAnimationFrame(updateVAD);
+        };
+
+        const startCallTimer = () => {
+            const timerEl = document.getElementById('call-timer');
+            callTimerInterval = setInterval(() => {
+                const diff = Math.floor((Date.now() - callStartTime) / 1000);
+                const m = Math.floor(diff / 60).toString().padStart(2, '0');
+                const s = (diff % 60).toString().padStart(2, '0');
+                timerEl.textContent = `${m}:${s}`;
+            }, 1000);
+        };
+
+        const endCallCleanup = () => {
+            isCallActive = false;
+            if (callTimerInterval) clearInterval(callTimerInterval);
+            if (localStream) { localStream.getTracks().forEach(track => track.stop()); localStream = null; }
+            if (peerCall) { peerCall.close(); peerCall = null; }
+            document.getElementById('local-video').classList.add('hidden');
+            document.getElementById('my-avatar').classList.remove('hidden');
+            document.getElementById('remote-video').classList.add('hidden');
+            document.getElementById('partner-avatar').classList.remove('hidden');
+            document.getElementById('my-call-card').classList.remove('vad-active');
+            document.getElementById('partner-call-card').classList.remove('vad-active');
+            document.getElementById('call-banner').classList.add('hidden');
+            isMuted = false; isDeafened = false; isScreenSharing = false;
+            updateControlUI();
+            playSound('leave');
+            switchTab('chat');
+        };
+
+        document.getElementById('header-call-btn').addEventListener('click', startCall);
+        document.getElementById('ctrl-mute').addEventListener('click', () => {
+            isMuted = !isMuted;
+            if (localStream) localStream.getAudioTracks().forEach(track => track.enabled = !isMuted);
+            updateControlUI();
+        });
+        document.getElementById('ctrl-deafen').addEventListener('click', () => {
+            isDeafened = !isDeafened;
+            if (isDeafened) {
+                savedGainValue = gainNode ? gainNode.gain.value : 1;
+                if (gainNode) gainNode.gain.value = 0;
+                isMuted = true;
+                if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = false);
+            } else {
+                if (gainNode) gainNode.gain.value = savedGainValue;
+                isMuted = false;
+                if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = true);
+            }
+            updateControlUI();
+        });
+        document.getElementById('ctrl-video').addEventListener('click', async () => {
+            if (!localStream) return;
+            const videoTrack = localStream.getVideoTracks()[0];
+            if (videoTrack) {
+                videoTrack.enabled = !videoTrack.enabled;
+                document.getElementById('ctrl-video').classList.toggle('text-red-400', !videoTrack.enabled);
+            }
+        });
+        document.getElementById('ctrl-screen').addEventListener('click', async () => {
+            if (isScreenSharing) return;
+            try {
+                const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+                const videoTrack = screenStream.getVideoTracks()[0];
+                const sender = peerCall.peerConnection.getSenders().find(s => s.track && s.track.kind === 'video');
+                if (sender) await sender.replaceTrack(videoTrack);
+                else peerCall.peerConnection.addTrack(videoTrack, screenStream);
+                isScreenSharing = true;
+                videoTrack.onended = () => {
+                    isScreenSharing = false;
+                    navigator.mediaDevices.getUserMedia({ video: true }).then(camStream => {
+                        const camTrack = camStream.getVideoTracks()[0];
+                        const s = peerCall.peerConnection.getSenders().find(s => s.track && s.track.kind === 'video');
+                        if (s) s.replaceTrack(camTrack);
+                        document.getElementById('local-video').srcObject = camStream;
+                    });
+                };
+            } catch (err) { console.log('Screen share cancelled'); }
+        });
+        document.getElementById('ctrl-end').addEventListener('click', endCallCleanup);
+        document.getElementById('volume-slider').addEventListener('input', (e) => {
+            const val = parseFloat(e.target.value);
+            document.getElementById('volume-value').textContent = Math.round(val * 100) + '%';
+            if (!isDeafened && gainNode) gainNode.gain.value = val;
+        });
+
+        const updateControlUI = () => {
+            const muteBtn = document.getElementById('ctrl-mute');
+            const deafenBtn = document.getElementById('ctrl-deafen');
+            if (isMuted) muteBtn.classList.add('bg-red-900/50', 'text-red-400');
+            else muteBtn.classList.remove('bg-red-900/50', 'text-red-400');
+            if (isDeafened) deafenBtn.classList.add('bg-red-900/50', 'text-red-400');
+            else deafenBtn.classList.remove('bg-red-900/50', 'text-red-400');
+        };
+
+        // ==========================================
+        // 7. MESSAGING LOGIC
+        // ==========================================
+        const messageInput = document.getElementById('message-input');
+        const sendBtn = document.getElementById('send-btn');
+        const recordBtn = document.getElementById('record-btn');
+        const videoCircleBtn = document.getElementById('video-circle-btn');
+
+        messageInput.addEventListener('input', () => {
+            if (messageInput.value.trim().length > 0) {
+                sendBtn.classList.remove('hidden');
+                recordBtn.classList.add('hidden');
+                videoCircleBtn.classList.add('hidden');
+            } else {
+                sendBtn.classList.add('hidden');
+                recordBtn.classList.remove('hidden');
+                videoCircleBtn.classList.remove('hidden');
+            }
+        });
+
+        const sendMessage = async (payload) => {
+            const msgObj = { type: 'message', id: Date.now().toString(36) + Math.random().toString(36).substr(2), ...payload, timestamp: Date.now(), sender: 'me' };
+            try {
+                const encrypted = await encryptData(msgObj);
+                if (conn && conn.open) conn.send(encrypted);
+                await saveMessage(msgObj);
+                renderMessage(msgObj);
+                scrollToBottom();
+                currentReplyId = null;
+                document.getElementById('reply-preview').classList.add('hidden');
+            } catch (e) { console.error('Send error', e); }
+        };
+
+        sendBtn.addEventListener('click', () => {
+            const text = messageInput.value.trim();
+            if (!text) return;
+            sendMessage({ content: text, replyTo: currentReplyId });
+            messageInput.value = '';
+            sendBtn.classList.add('hidden');
+            recordBtn.classList.remove('hidden');
+            videoCircleBtn.classList.remove('hidden');
+        });
+
+        messageInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') sendBtn.click(); });
+
+        const loadMessages = async () => {
+            const container = document.getElementById('messages-container');
+            container.innerHTML = '<div class="text-center text-xs text-muted my-4">История сообщений защищена сквозным шифрованием</div>';
+            const messages = await getAllMessages();
+            messages.forEach(msg => renderMessage(msg));
+            scrollToBottom();
+        };
+
+        const renderMessage = (msg) => {
+            const container = document.getElementById('messages-container');
+            const isMe = msg.sender === 'me';
+            const div = document.createElement('div');
+            div.className = `flex w-full ${isMe ? 'justify-end' : 'justify-start'} fade-in`;
+            div.id = `msg-${msg.id}`;
+            let contentHtml = '';
+            if (msg.replyTo) contentHtml += `<div class="text-xs text-accent mb-1 border-l-2 border-accent pl-2 opacity-80">Ответ на сообщение</div>`;
+            if (msg.type === 'text' || msg.type === 'message' || !msg.type) contentHtml += `<div class="text-sm leading-relaxed">${escapeHtml(msg.content)}</div>`;
+            else if (msg.type === 'image') contentHtml += `<img src="${msg.content}" class="rounded-lg max-w-full mb-1 cursor-pointer" onclick="window.open(this.src)">`;
+            else if (msg.type === 'video') contentHtml += `<video src="${msg.content}" controls class="rounded-lg max-w-full mb-1 max-h-60"></video>`;
+            else if (msg.type === 'audio') contentHtml += `<div class="flex items-center gap-2 min-w-[200px]"><button onclick="toggleAudio(this, '${msg.content}')" class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center hover:bg-white/20 transition">▶</button><div class="flex-1 h-1 bg-white/20 rounded-full overflow-hidden"><div class="h-full bg-accent w-0 progress-bar"></div></div><span class="text-xs text-muted">0:00</span></div>`;
+            else if (msg.type === 'video-circle') contentHtml += `<video src="${msg.content}" class="video-circle w-32 h-32 cursor-pointer" autoplay loop muted playsinline onclick="this.muted = !this.muted"></video><div class="text-[10px] text-muted mt-1 text-center">Видеосообщение</div>`;
+            
+            const time = new Date(msg.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+            div.innerHTML = `<div class="message-bubble relative group ${isMe ? 'bg-outgoing text-text' : 'bg-incoming text-text'} rounded-2xl px-3 py-2 shadow-sm">${contentHtml}<div class="flex justify-end items-center gap-1 mt-1 select-none"><span class="text-[10px] opacity-60">${time}</span>${isMe ? `<button onclick="deleteMsg('${msg.id}')" class="opacity-0 group-hover:opacity-100 text-red-400 hover:text-red-300 transition ml-2" title="Удалить у меня">&times;</button>` : ''}</div></div>`;
+            if (!isMe) div.querySelector('.message-bubble').addEventListener('dblclick', () => setReply(msg.id, msg.content || '[Медиа]'));
+            container.appendChild(div);
+        };
+
+        const escapeHtml = (text) => {
+            const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+            return text.replace(/[&<>"']/g, m => map[m]);
+        };
+
+        const scrollToBottom = () => {
+            const container = document.getElementById('messages-container');
+            container.scrollTop = container.scrollHeight;
+        };
+
+        window.deleteMsg = async (id) => {
+            if (confirm('Удалить это сообщение у себя?')) {
+                await deleteMessage(id);
+                const el = document.getElementById(`msg-${id}`);
+                if (el) el.remove();
+            }
+        };
+
+        window.toggleAudio = (btn, src) => {
+            let audio = btn.dataset.audioObj;
+            if (!audio) {
+                audio = new Audio(src);
+                btn.dataset.audioObj = audio;
+                audio.onended = () => { btn.innerHTML = '▶'; btn.nextElementSibling.nextElementSibling.textContent = '0:00'; };
+                audio.ontimeupdate = () => {
+                    const pct = (audio.currentTime / audio.duration) * 100;
+                    btn.nextElementSibling.querySelector('.progress-bar').style.width = pct + '%';
+                    const mins = Math.floor(audio.currentTime / 60);
+                    const secs = Math.floor(audio.currentTime % 60).toString().padStart(2, '0');
+                    btn.nextElementSibling.nextElementSibling.textContent = `${mins}:${secs}`;
+                };
+            }
+            if (audio.paused) { audio.play(); btn.innerHTML = '❚❚'; } else { audio.pause(); btn.innerHTML = '▶'; }
+        };
+
+        document.getElementById('file-input').addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = async (event) => {
+                const type = file.type.startsWith('image') ? 'image' : 'video';
+                await sendMessage({ type, content: event.target.result });
+            };
+            reader.readAsDataURL(file);
+            e.target.value = '';
+        });
+
+        let isRecording = false;
+        const startVoiceRecord = async () => {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+                recordedChunks = [];
+                mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recordedChunks.push(e.data); };
+                mediaRecorder.onstop = async () => {
+                    const blob = new Blob(recordedChunks, { type: 'audio/webm' });
+                    const reader = new FileReader();
+                    reader.onloadend = async () => { await sendMessage({ type: 'audio', content: reader.result }); };
+                    reader.readAsDataURL(blob);
+                    stream.getTracks().forEach(track => track.stop());
+                };
+                mediaRecorder.start();
+                isRecording = true;
+                recordBtn.classList.add('text-red-500', 'animate-pulse');
+            } catch (err) { alert('Нет доступа к микрофону'); }
+        };
+
+        const stopVoiceRecord = () => {
+            if (isRecording && mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+                isRecording = false;
+                recordBtn.classList.remove('text-red-500', 'animate-pulse');
+            }
+        };
+
+        recordBtn.addEventListener('mousedown', startVoiceRecord);
+        recordBtn.addEventListener('touchstart', (e) => { e.preventDefault(); startVoiceRecord(); });
+        recordBtn.addEventListener('mouseup', stopVoiceRecord);
+        recordBtn.addEventListener('touchend', stopVoiceRecord);
+
+        videoCircleBtn.addEventListener('click', async () => {
+            if (isRecordingVideo) return;
+            isRecordingVideo = true;
+            videoCircleBtn.classList.add('text-red-500', 'animate-pulse');
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 320, height: 320 }, audio: true });
+                const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+                const chunks = [];
+                recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+                recorder.onstop = async () => {
+                    const blob = new Blob(chunks, { type: 'video/webm' });
+                    const reader = new FileReader();
+                    reader.onloadend = async () => { await sendMessage({ type: 'video-circle', content: reader.result }); };
+                    reader.readAsDataURL(blob);
+                    stream.getTracks().forEach(track => track.stop());
+                    isRecordingVideo = false;
+                    videoCircleBtn.classList.remove('text-red-500', 'animate-pulse');
+                };
+                recorder.start();
+                setTimeout(() => { if (recorder.state === 'recording') recorder.stop(); }, 30000);
+            } catch (err) {
+                alert('Нет доступа к камере');
+                isRecordingVideo = false;
+                videoCircleBtn.classList.remove('text-red-500', 'animate-pulse');
+            }
+        });
+
+        // ==========================================
+        // 8. SPACE LOGIC (Profile, Movies, Wishlist)
+        // ==========================================
+        window.changeAvatar = () => {
+            const emojis = ['😎','🎮','🎬','🎵','🚀','🐱','🐶','🔥','💎','👾'];
+            const current = document.getElementById('space-my-avatar').textContent;
+            const next = emojis[(emojis.indexOf(current) + 1) % emojis.length];
+            document.getElementById('space-my-avatar').textContent = next;
+            localStorage.setItem('space_avatar', next);
+            updateProfile();
+        };
+
+        window.updateProfile = () => {
+            const name = document.getElementById('space-my-name').value.trim();
+            if (name) {
+                localStorage.setItem('space_name', name);
+                document.getElementById('my-name-label').textContent = name;
+            }
+            updateStatus();
+        };
+
+        window.updateStatus = () => {
+            const status = document.getElementById('space-my-status').value.trim();
+            localStorage.setItem('space_status', status);
+            if (conn && conn.open) {
+                conn.send(encryptData({ type: 'status_update', status: status || 'В сети' }).then(enc => {
+                    // We need to await this, but since it's an event handler, we do it async
+                    return enc;
+                }).catch(() => null)); // Simplified for sync, better to use async wrapper
+            }
+            // Better async handling:
+            (async () => {
+                if (conn && conn.open) {
+                    const enc = await encryptData({ type: 'status_update', status: status || 'В сети' });
+                    conn.send(enc);
+                }
+            })();
+        };
+
+        window.setQuickStatus = (status) => {
+            document.getElementById('space-my-status').value = status;
+            updateStatus();
+        };
+
+        const loadSpaceData = async () => {
+            const likes = await getAllMovieLikes();
+            myLikes = new Set(likes.map(l => l.movieId));
+            renderMovieCard();
+            renderWishlist();
+        };
+
+        const syncSpaceData = async () => {
+            if (!conn || !conn.open) return;
+            // Send current status
+            const status = localStorage.getItem('space_status') || 'В сети';
+            conn.send(await encryptData({ type: 'status_update', status }));
+            
+            // Send wishlist
+            const wishlist = await getAllWishlist();
+            conn.send(await encryptData({ type: 'wishlist_sync', items: wishlist }));
+        };
+
+        window.swipeMovie = async (direction) => {
+            const card = document.getElementById('movie-card-container');
+            card.classList.add(direction === 'left' ? 'swipe-left' : 'swipe-right');
+            
+            setTimeout(async () => {
+                card.classList.remove('swipe-left', 'swipe-right');
+                if (direction === 'right') {
+                    const movie = moviesList[currentMovieIndex];
+                    myLikes.add(movie.id);
+                    await saveMovieLike({ id: movie.id, movie: movie });
+                    if (conn && conn.open) {
+                        conn.send(await encryptData({ type: 'movie_like', movieId: movie.id, movie: movie }));
+                    }
+                    if (partnerLikes.has(movie.id)) {
+                        triggerMatch(movie);
+                    }
+                }
+                currentMovieIndex = (currentMovieIndex + 1) % moviesList.length;
+                renderMovieCard();
+            }, 300);
+        };
+
+        const renderMovieCard = () => {
+            // Skip already liked or shared movies
+            while (myLikes.has(moviesList[currentMovieIndex].id)) {
+                currentMovieIndex = (currentMovieIndex + 1) % moviesList.length;
+            }
+            const movie = moviesList[currentMovieIndex];
+            document.getElementById('movie-genre').textContent = movie.genre;
+            document.getElementById('movie-title').textContent = movie.title;
+            document.getElementById('movie-year').textContent = movie.year;
+        };
+
+        window.addCustomMovie = async () => {
+            const title = document.getElementById('custom-movie-title').value.trim();
+            if (!title) return;
+            const newMovie = { id: Date.now(), title: title, genre: "Пользовательский", year: new Date().getFullYear() };
+            moviesList.push(newMovie);
+            document.getElementById('custom-movie-title').value = '';
+            renderMovieCard();
+        };
+
+        const triggerMatch = (movie) => {
+            document.getElementById('match-movie-title').textContent = movie.title;
+            document.getElementById('match-modal').classList.remove('hidden');
+            saveSharedMovie(movie);
+        };
+
+        window.closeMatchModal = () => {
+            document.getElementById('match-modal').classList.add('hidden');
+        };
+
+        window.switchWishTab = (tab) => {
+            currentWishTab = tab;
+            document.getElementById('tab-wish-mine').className = tab === 'mine' ? 'flex-1 pb-2 text-sm font-medium text-accent border-b-2 border-accent transition' : 'flex-1 pb-2 text-sm font-medium text-muted hover:text-text transition';
+            document.getElementById('tab-wish-partner').className = tab === 'partner' ? 'flex-1 pb-2 text-sm font-medium text-accent border-b-2 border-accent transition' : 'flex-1 pb-2 text-sm font-medium text-muted hover:text-text transition';
+            renderWishlist();
+        };
+
+        window.addWishlistItem = async () => {
+            const text = document.getElementById('wishlist-input').value.trim();
+            if (!text) return;
+            const item = { id: Date.now().toString(), text: text, owner: 'me', done: false, timestamp: Date.now() };
+            await saveWishlistItem(item);
+            document.getElementById('wishlist-input').value = '';
+            if (conn && conn.open) {
+                conn.send(await encryptData({ type: 'wishlist_add', item: item }));
+            }
+            renderWishlist();
+        };
+
+        window.toggleWishlistItem = async (id) => {
+            const items = await getAllWishlist();
+            const item = items.find(i => i.id === id);
+            if (item) {
+                item.done = !item.done;
+                await saveWishlistItem(item);
+                if (conn && conn.open) {
+                    conn.send(await encryptData({ type: 'wishlist_toggle', item: item }));
+                }
+                renderWishlist();
+            }
+        };
+
+        const renderWishlist = async () => {
+            const container = document.getElementById('wishlist-container');
+            container.innerHTML = '';
+            const items = await getAllWishlist();
+            const filtered = items.filter(i => currentWishTab === 'mine' ? i.owner === 'me' : i.owner === 'partner');
+            
+            filtered.forEach(item => {
+                const div = document.createElement('div');
+                div.className = `flex items-center gap-3 p-3 bg-card rounded-lg border border-incoming ${item.done ? 'opacity-50' : ''}`;
+                div.innerHTML = `
+                    <button onclick="toggleWishlistItem('${item.id}')" class="w-5 h-5 rounded border ${item.done ? 'bg-accent border-accent' : 'border-muted'} flex items-center justify-center transition">
+                        ${item.done ? '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>' : ''}
+                    </button>
+                    <span class="flex-1 text-sm ${item.done ? 'line-through text-muted' : 'text-text'}">${escapeHtml(item.text)}</span>
+                    ${currentWishTab === 'mine' ? `<button onclick="deleteWishlistItem('${item.id}')" class="text-muted hover:text-red-400 transition">&times;</button>` : ''}
+                `;
+                container.appendChild(div);
+            });
+        };
+
+        window.deleteWishlistItem = async (id) => {
+            await deleteWishlistItem(id); // Note: function name collision, let's fix
+        };
+        
+        // Fix collision
+        window.removeWishItem = async (id) => {
+            const transaction = db.transaction(['wishlist'], 'readwrite');
+            transaction.objectStore('wishlist').delete(id);
+            transaction.oncomplete = () => renderWishlist();
+        };
+        // Update HTML generation to use removeWishItem
+        const originalRenderWishlist = renderWishlist;
+        renderWishlist = async () => {
+            const container = document.getElementById('wishlist-container');
+            container.innerHTML = '';
+            const items = await getAllWishlist();
+            const filtered = items.filter(i => currentWishTab === 'mine' ? i.owner === 'me' : i.owner === 'partner');
+            
+            filtered.forEach(item => {
+                const div = document.createElement('div');
+                div.className = `flex items-center gap-3 p-3 bg-card rounded-lg border border-incoming ${item.done ? 'opacity-50' : ''}`;
+                div.innerHTML = `
+                    <button onclick="toggleWishlistItem('${item.id}')" class="w-5 h-5 rounded border ${item.done ? 'bg-accent border-accent' : 'border-muted'} flex items-center justify-center transition">
+                        ${item.done ? '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>' : ''}
+                    </button>
+                    <span class="flex-1 text-sm ${item.done ? 'line-through text-muted' : 'text-text'}">${escapeHtml(item.text)}</span>
+                    ${currentWishTab === 'mine' ? `<button onclick="removeWishItem('${item.id}')" class="text-muted hover:text-red-400 transition">&times;</button>` : ''}
+                `;
+                container.appendChild(div);
+            });
+        };
+
+
+        // ==========================================
+        // 9. UI HELPERS
+        // ==========================================
+        window.setReply = (id, text) => {
+            currentReplyId = id;
+            document.getElementById('reply-preview').classList.remove('hidden');
+            document.getElementById('reply-to-text').textContent = text;
+            messageInput.focus();
+        };
+
+        document.getElementById('cancel-reply').addEventListener('click', () => {
+            currentReplyId = null;
+            document.getElementById('reply-preview').classList.add('hidden');
+        });
+
+        const emojis = ['😀','😂','🥰','😎','🤔','👍','👎','❤️','🔥','🎉','👋','🙏'];
+        const emojiPicker = document.getElementById('emoji-picker');
+        emojis.forEach(emo => {
+            const span = document.createElement('span');
+            span.textContent = emo;
+            span.className = 'text-2xl cursor-pointer hover:bg-incoming rounded p-1 text-center';
+            span.onclick = () => {
+                messageInput.value += emo;
+                messageInput.focus();
+                emojiPicker.classList.add('hidden');
+            };
+            emojiPicker.appendChild(span);
+        });
+
+        document.getElementById('emoji-btn').addEventListener('click', () => {
+            emojiPicker.classList.toggle('hidden');
+        });
+
+        const switchTab = (tabName) => {
+            document.querySelectorAll('.tab-btn').forEach(b => {
+                b.classList.remove('text-accent');
+                b.classList.add('text-muted');
+            });
+            document.querySelector(`[data-tab="${tabName}"]`).classList.remove('text-muted');
+            document.querySelector(`[data-tab="${tabName}"]`).classList.add('text-accent');
+
+            document.getElementById('chat-view').classList.add('hidden');
+            document.getElementById('call-view').classList.add('hidden');
+            document.getElementById('space-view').classList.add('hidden');
+            document.getElementById('call-view').classList.remove('flex');
+            document.getElementById('space-view').classList.remove('flex');
+
+            if (tabName === 'chat') {
+                document.getElementById('chat-view').classList.remove('hidden');
+                if (isCallActive) document.getElementById('call-banner').classList.remove('hidden');
+            } else if (tabName === 'call') {
+                document.getElementById('call-view').classList.remove('hidden');
+                document.getElementById('call-view').classList.add('flex');
+                document.getElementById('call-banner').classList.add('hidden');
+            } else if (tabName === 'space') {
+                document.getElementById('space-view').classList.remove('hidden');
+                document.getElementById('space-view').classList.add('flex');
+                document.getElementById('call-banner').classList.add('hidden');
+                loadSpaceData();
+            }
+        };
+
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+        });
+
+        document.getElementById('banner-return-btn').addEventListener('click', () => switchTab('call'));
+        document.getElementById('banner-mute-btn').addEventListener('click', () => document.getElementById('ctrl-mute').click());
+
+        document.getElementById('disconnect-btn').addEventListener('click', () => {
+            if (isCallActive) endCallCleanup();
+            if (conn) conn.close();
+            if (peer) peer.destroy();
+            location.reload();
+        });
+
+        document.getElementById('clear-data-btn').addEventListener('click', async () => {
+            if (confirm('Это удалит всю историю переписки с этого устройства. Продолжить?')) {
+                await clearAllMessages();
+                loadMessages();
+            }
+        });
+
+        if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js');
+}
+</script>
+</body>
+</html>
